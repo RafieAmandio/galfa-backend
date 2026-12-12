@@ -915,6 +915,16 @@ export default function FloatingRateInvestmentsMonthlyTable({
                   <Download className="h-4 w-4 mr-2" />
                   {isExporting ? "Exporting..." : "Export All"}
                 </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  asChild
+                >
+                  <a href="/api/admin/export-all" download>
+                    <Download className="h-4 w-4 mr-2" />
+                    Export XLSX (All Types)
+                  </a>
+                </Button>
               </div>
             </div>
 
