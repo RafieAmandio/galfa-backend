@@ -58,6 +58,7 @@ import {
   X,
   DollarSign,
   Trash2,
+  Download,
 } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { BulkDeleteModal } from "@/components/bulk-delete-modal";
@@ -143,6 +144,73 @@ export default function FloatingRateInvestmentsMonthlyTable({
       return "0.00%";
     }
     return `${percentage.toFixed(2)}%`;
+  };
+
+  const exportMonthlyPerformanceCsv = (investment: any) => {
+    const rows = investment.monthlyPerformance.map((m: any) => [
+      m.monthLabel,
+      m.growthRate?.toFixed(2) ?? "",
+      m.isFirstMonth ? `${m.daysActive}/${m.totalDaysInMonth}` : "",
+      Math.round(m.previousMonthValue),
+      Math.round(m.presentValueFund),
+      Math.round(m.gainedFund),
+      m.appliedRule ?? "",
+      m.redemptions?.reduce((s: number, r: any) => s + r.amount, 0) || "",
+    ]);
+    const header = "Month,Growth Rate %,Days Active,Previous Value,Present Value,Gained Fund,Rule,Redemptions";
+    const csv = [header, ...rows.map((r: any[]) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${investment.accountNumber}-monthly-performance.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportAllInvestmentsCsv = () => {
+    if (!data) return;
+    const header = "Account,Investor,Gross Capital,Admin Fee,Net Fund,Status,Start Date,End Date,Present Value,Gained Fund,Month,Growth Rate %,Days Active,Prev Value,Month PV,Month Gain,Rule,Redemptions";
+    const rows: string[] = [];
+    for (const inv of data.investments) {
+      const base = [
+        inv.accountNumber,
+        `"${(inv.investorName ?? inv.investorEmail ?? "").replace(/"/g, '""')}"`,
+        Math.round(inv.grossCapital),
+        Math.round(inv.adminFee),
+        Math.round(inv.netInvestorFund),
+        inv.status,
+        inv.transactionDate ? format(new Date(inv.transactionDate), "yyyy-MM-dd") : "",
+        inv.endDate ? format(new Date(inv.endDate), "yyyy-MM-dd") : "",
+        Math.round(inv.presentValueFund),
+        Math.round(inv.gainedFund),
+      ];
+      if (!inv.monthlyPerformance?.length) {
+        rows.push([...base, "", "", "", "", "", "", "", ""].join(","));
+      } else {
+        for (const m of inv.monthlyPerformance) {
+          rows.push([
+            ...base,
+            m.monthLabel,
+            m.growthRate?.toFixed(2) ?? "",
+            m.isFirstMonth ? `${m.daysActive}/${m.totalDaysInMonth}` : "",
+            Math.round(m.previousMonthValue),
+            Math.round(m.presentValueFund),
+            Math.round(m.gainedFund),
+            `"${(m.appliedRule ?? "").replace(/"/g, '""')}"`,
+            m.redemptions?.reduce((s: number, r: any) => s + r.amount, 0) || "",
+          ].join(","));
+        }
+      }
+    }
+    const csv = [header, ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "all-floating-rate-monthly-performance.csv";
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const getStatusBadge = (status: string) => {
@@ -824,6 +892,14 @@ export default function FloatingRateInvestmentsMonthlyTable({
                   <RefreshCw className="h-4 w-4 mr-2" />
                   Refresh
                 </Button>
+                <Button
+                  onClick={exportAllInvestmentsCsv}
+                  variant="outline"
+                  size="sm"
+                >
+                  <Download className="h-4 w-4 mr-2" />
+                  Export All
+                </Button>
               </div>
             </div>
 
@@ -961,6 +1037,15 @@ export default function FloatingRateInvestmentsMonthlyTable({
                                     {row.original.monthlyPerformance.length}{" "}
                                     months
                                   </Badge>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    className="ml-auto h-7 text-xs"
+                                    onClick={() => exportMonthlyPerformanceCsv(row.original)}
+                                  >
+                                    <Download className="h-3 w-3 mr-1" />
+                                    Export CSV
+                                  </Button>
                                 </div>
 
                                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 max-h-80 overflow-auto">
