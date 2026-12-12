@@ -67,6 +67,7 @@ import { TextFilter, NumberRangeFilter, DateRangeFilter, numberRangeFilter, date
 import { useDebounce } from "@/hooks/useDebounce";
 import { DeleteFloatingRateModal } from "@/features/floating-rate/components/delete-floating-rate-modal";
 import { EditFloatingRateModal } from "@/features/floating-rate/components/edit-floating-rate-modal";
+import { exportAllFloatingRateData } from "@/features/floating-rate/actions/export-all-floating-rate-data";
 
 // This component receives data from server-side
 
@@ -168,11 +169,13 @@ export default function FloatingRateInvestmentsMonthlyTable({
     URL.revokeObjectURL(url);
   };
 
-  const exportAllInvestmentsCsv = () => {
-    if (!data) return;
+  const [isExporting, setIsExporting] = useState(false);
+
+  const buildCsv = (investments: any[]) => {
     const header = "Account,Investor,Gross Capital,Admin Fee,Net Fund,Status,Start Date,End Date,Present Value,Gained Fund,Month,Growth Rate %,Days Active,Prev Value,Month PV,Month Gain,Rule,Redemptions";
     const rows: string[] = [];
-    for (const inv of data.investments) {
+    for (const inv of investments) {
+      const gained = inv.totalGainedFund ?? 0;
       const base = [
         inv.accountNumber,
         `"${(inv.investorName ?? inv.investorEmail ?? "").replace(/"/g, '""')}"`,
@@ -183,7 +186,7 @@ export default function FloatingRateInvestmentsMonthlyTable({
         inv.transactionDate ? format(new Date(inv.transactionDate), "yyyy-MM-dd") : "",
         inv.endDate ? format(new Date(inv.endDate), "yyyy-MM-dd") : "",
         Math.round(inv.presentValueFund),
-        Math.round(inv.gainedFund),
+        Math.round(gained),
       ];
       if (!inv.monthlyPerformance?.length) {
         rows.push([...base, "", "", "", "", "", "", "", ""].join(","));
@@ -203,14 +206,25 @@ export default function FloatingRateInvestmentsMonthlyTable({
         }
       }
     }
-    const csv = [header, ...rows].join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "all-floating-rate-monthly-performance.csv";
-    a.click();
-    URL.revokeObjectURL(url);
+    return [header, ...rows].join("\n");
+  };
+
+  const exportAllInvestmentsCsv = async () => {
+    setIsExporting(true);
+    try {
+      const allData = await exportAllFloatingRateData();
+      if (!allData) return;
+      const csv = buildCsv(allData.investments);
+      const blob = new Blob([csv], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "all-floating-rate-monthly-performance.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const getStatusBadge = (status: string) => {
@@ -896,9 +910,10 @@ export default function FloatingRateInvestmentsMonthlyTable({
                   onClick={exportAllInvestmentsCsv}
                   variant="outline"
                   size="sm"
+                  disabled={isExporting}
                 >
                   <Download className="h-4 w-4 mr-2" />
-                  Export All
+                  {isExporting ? "Exporting..." : "Export All"}
                 </Button>
               </div>
             </div>
