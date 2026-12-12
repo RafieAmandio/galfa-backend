@@ -212,9 +212,9 @@ export default function FloatingRateInvestmentsMonthlyTable({
   const exportAllInvestmentsCsv = async () => {
     setIsExporting(true);
     try {
-      const allData = await exportAllFloatingRateData();
-      if (!allData) return;
-      const csv = buildCsv(allData.investments);
+      const result = await exportAllFloatingRateData();
+      if (!result?.success || !result.data) return;
+      const csv = buildCsv(result.data.investments);
       const blob = new Blob([csv], { type: "text/csv" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
