@@ -4,6 +4,7 @@ import { AuthUser } from "@/lib/auth/server-auth-helpers";
 import FloatingRateInvestmentsMonthlyTable from "@/features/floating-rate/views/floating-rate-investments-monthly-table";
 import { CreateFloatingRateModal } from "@/features/floating-rate/components/create-floating-rate-modal";
 import { RedeemFloatingRateModal } from "@/features/floating-rate/components/redeem-floating-rate-modal";
+import { RedeemTotalNominalModal } from "@/features/floating-rate/components/redeem-total-nominal-modal";
 import { useQuery } from "@tanstack/react-query";
 import {
   getFloatingRateInvestmentsWithMonthlyPerformancePaginatedOptimizedQueryOptions,
@@ -201,6 +202,7 @@ export function AdminFloatingRateView({ user }: AdminFloatingRateViewProps) {
         </div>
         <div className="flex items-center gap-2">
           <CreateFloatingRateModal investorEmails={investorEmails || []} />
+          <RedeemTotalNominalModal onRedemptionComplete={handleRefresh} />
           <RedeemFloatingRateModal onRedemptionComplete={handleRefresh} />
         </div>
       </div>
