@@ -4,6 +4,9 @@ import { getFloatingRateAllocatedProfitPublic } from "../get-floating-rate-alloc
 import { startOfMonth, addMonths, isAfter, format } from "date-fns";
 import { cache } from "react";
 import type { GrowthData } from "@/lib/utils/floating-rate-calculator-with-redemptions";
+import { createDrizzleConnection } from "@/db/drizzle/connection";
+import { vcPerformance } from "@/db/drizzle/schema";
+import { sql } from "drizzle-orm";
 
 interface FloatingRateGrowthData {
   month: Date;
@@ -74,18 +77,43 @@ async function calculateFloatingRateGrowthInternal(
       rule = "Monthly nett rate from spreadsheet";
       breakdown = `${growthPercentage.toFixed(2)}% monthly`;
     } else {
-      const allocatedProfitResult = await getFloatingRateAllocatedProfitPublic(month);
-      hasPerformanceData = !!(allocatedProfitResult.success && allocatedProfitResult.data);
-      if (!hasPerformanceData) {
-        return {
-          success: false,
-          message: "Unable to calculate growth percentage: no performance data available",
-        };
+      // Try DB nett ROI first
+      let usedDbRate = false;
+      try {
+        const db = createDrizzleConnection();
+        const [record] = await db
+          .select({ monthlyNettRoi: vcPerformance.monthlyNettRoi })
+          .from(vcPerformance)
+          .where(
+            sql`extract(month from ${vcPerformance.date}) = ${month.getMonth() + 1} AND extract(year from ${vcPerformance.date}) = ${month.getFullYear()}`
+          )
+          .limit(1);
+        if (record?.monthlyNettRoi != null) {
+          growthPercentage = Number(record.monthlyNettRoi);
+          performancePercentage = growthPercentage * 12;
+          hasPerformanceData = true;
+          rule = "DB nett rate";
+          breakdown = `${growthPercentage.toFixed(2)}% monthly (from performance page)`;
+          usedDbRate = true;
+        }
+      } catch {
+        // Fall through
       }
-      performancePercentage = allocatedProfitResult.data!.performancePercentage;
-      growthPercentage = applyCapFloor(performancePercentage);
-      rule = "Growth = capFloor(Performance) / 12";
-      breakdown = `${performancePercentage.toFixed(2)}% → capped → ${growthPercentage.toFixed(2)}% monthly`;
+
+      if (!usedDbRate) {
+        const allocatedProfitResult = await getFloatingRateAllocatedProfitPublic(month);
+        hasPerformanceData = !!(allocatedProfitResult.success && allocatedProfitResult.data);
+        if (!hasPerformanceData) {
+          return {
+            success: false,
+            message: "Unable to calculate growth percentage: no performance data available",
+          };
+        }
+        performancePercentage = allocatedProfitResult.data!.performancePercentage;
+        growthPercentage = applyCapFloor(performancePercentage);
+        rule = "Growth = capFloor(Performance) / 12";
+        breakdown = `${performancePercentage.toFixed(2)}% → capped → ${growthPercentage.toFixed(2)}% monthly`;
+      }
     }
 
     return {
@@ -143,6 +171,28 @@ export async function getBatchFloatingRateGrowthPercentages(
     month = addMonths(month, 1);
   }
 
+  // Load DB nett ROI for months not in the hardcoded map
+  const dbNettRoiMap = new Map<string, number>();
+  const needsDb = months.some((m) => !MONTHLY_NETT_RATES[format(m, "yyyy-MM")]);
+  if (needsDb) {
+    try {
+      const db = createDrizzleConnection();
+      const records = await db
+        .select({
+          date: vcPerformance.date,
+          monthlyNettRoi: vcPerformance.monthlyNettRoi,
+        })
+        .from(vcPerformance);
+      for (const r of records) {
+        if (r.monthlyNettRoi != null) {
+          dbNettRoiMap.set(format(r.date, "yyyy-MM"), Number(r.monthlyNettRoi));
+        }
+      }
+    } catch {
+      // Fall through to allocated profit formula
+    }
+  }
+
   const results = await Promise.all(
     months.map(async (m) => {
       const key = format(m, "yyyy-MM");
@@ -161,6 +211,21 @@ export async function getBatchFloatingRateGrowthPercentages(
           };
         }
 
+        // Use DB nett ROI if available
+        const dbNettRoi = dbNettRoiMap.get(key);
+        if (dbNettRoi !== undefined) {
+          return {
+            key,
+            data: {
+              growthPercentage: dbNettRoi,
+              performancePercentage: dbNettRoi * 12,
+              appliedRule: "DB nett rate",
+              hasData: true,
+            } as GrowthData,
+          };
+        }
+
+        // Last resort: compute from allocated profit + cap/floor
         const allocatedProfitResult = await getFloatingRateAllocatedProfitPublic(m);
         if (!allocatedProfitResult.success || !allocatedProfitResult.data) {
           return { key, data: { growthPercentage: 0, performancePercentage: 0, appliedRule: "No data available", hasData: false } as GrowthData };
