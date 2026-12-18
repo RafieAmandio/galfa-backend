@@ -7,7 +7,7 @@ import {
   profiles,
   authUsers,
 } from "@/db/drizzle/schema";
-import { eq, or, and, not, exists } from "drizzle-orm";
+import { eq, or, and, not, exists, sql } from "drizzle-orm";
 import { calculateFloatingRateValueWithRedemptions } from "@/lib/utils/floating-rate-calculator-with-redemptions";
 import { getBatchRedemptions } from "@/lib/utils/batch-redemptions";
 import { getBatchFloatingRateGrowthPercentages } from "../get-floating-rate-growth-percentage/index";
@@ -59,10 +59,7 @@ export const getFloatingRateAccountsForRedemption = cache(async function (
         or(eq(accounts.status, "active"), eq(accounts.status, "mature")),
         not(
           exists(
-            db
-              .select()
-              .from(accounts)
-              .where(eq(accounts.parent_account_id, accounts.id))
+            sql`SELECT 1 FROM accounts child WHERE child.parent_account_id = ${accounts.id}`
           )
         )
       )

@@ -3,8 +3,13 @@ import { getStatementOfAccountData } from "@/features/reports/actions/get-statem
 import { getStatementOfAccountDataDebug } from "@/features/reports/actions/get-statement-of-account-data";
 import { getBatchFloatingRateGrowthPercentages } from "@/features/floating-rate/actions/get-floating-rate-growth-percentage/index";
 import { format } from "date-fns";
+import { checkAdminAccess } from "@/lib/auth/admin-check";
 
 export async function GET(request: NextRequest) {
+  const adminCheck = await checkAdminAccess();
+  if (!adminCheck.isAdmin) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const { searchParams } = new URL(request.url);
   const email = searchParams.get("email") || "aqila.dika@galfaco.com";
   const debug = searchParams.get("debug");

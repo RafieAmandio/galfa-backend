@@ -110,8 +110,8 @@ export async function getComprehensiveInvestorSummary(
 
     // Add to combined totals
     totalNetInvestedFund += frData.totalNetInvestorFund;
-    totalNetPresentValue += frData.totalGainedFund; // For floating rate, current value is gained fund
-    totalGainLoss += frData.totalGainedFund - frData.totalNetInvestorFund;
+    totalNetPresentValue += frData.totalPresentValueFund;
+    totalGainLoss += frData.totalGainedFund;
     activeInvestments += frData.activeAccountsCount;
   }
 

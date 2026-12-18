@@ -70,50 +70,48 @@ async function calculateFloatingRateGrowthInternal(
     let rule: string;
     let breakdown: string;
 
-    if (resolved) {
+    // DB rate takes priority over hardcoded map
+    let usedDbRate = false;
+    try {
+      const db = createDrizzleConnection();
+      const [record] = await db
+        .select({ monthlyNettRoi: vcPerformance.monthlyNettRoi })
+        .from(vcPerformance)
+        .where(
+          sql`extract(month from ${vcPerformance.date}) = ${month.getMonth() + 1} AND extract(year from ${vcPerformance.date}) = ${month.getFullYear()}`
+        )
+        .limit(1);
+      if (record?.monthlyNettRoi != null) {
+        growthPercentage = Number(record.monthlyNettRoi);
+        performancePercentage = growthPercentage * 12;
+        hasPerformanceData = true;
+        rule = "DB nett rate";
+        breakdown = `${growthPercentage.toFixed(2)}% monthly (from performance page)`;
+        usedDbRate = true;
+      }
+    } catch {
+      // Fall through to hardcoded/allocated profit
+    }
+
+    if (!usedDbRate && resolved) {
       growthPercentage = resolved.growthPercentage;
       performancePercentage = growthPercentage * 12;
       hasPerformanceData = true;
-      rule = "Monthly nett rate from spreadsheet";
+      rule = "Monthly nett rate from spreadsheet (fallback)";
       breakdown = `${growthPercentage.toFixed(2)}% monthly`;
-    } else {
-      // Try DB nett ROI first
-      let usedDbRate = false;
-      try {
-        const db = createDrizzleConnection();
-        const [record] = await db
-          .select({ monthlyNettRoi: vcPerformance.monthlyNettRoi })
-          .from(vcPerformance)
-          .where(
-            sql`extract(month from ${vcPerformance.date}) = ${month.getMonth() + 1} AND extract(year from ${vcPerformance.date}) = ${month.getFullYear()}`
-          )
-          .limit(1);
-        if (record?.monthlyNettRoi != null) {
-          growthPercentage = Number(record.monthlyNettRoi);
-          performancePercentage = growthPercentage * 12;
-          hasPerformanceData = true;
-          rule = "DB nett rate";
-          breakdown = `${growthPercentage.toFixed(2)}% monthly (from performance page)`;
-          usedDbRate = true;
-        }
-      } catch {
-        // Fall through
+    } else if (!usedDbRate) {
+      const allocatedProfitResult = await getFloatingRateAllocatedProfitPublic(month);
+      hasPerformanceData = !!(allocatedProfitResult.success && allocatedProfitResult.data);
+      if (!hasPerformanceData) {
+        return {
+          success: false,
+          message: "Unable to calculate growth percentage: no performance data available",
+        };
       }
-
-      if (!usedDbRate) {
-        const allocatedProfitResult = await getFloatingRateAllocatedProfitPublic(month);
-        hasPerformanceData = !!(allocatedProfitResult.success && allocatedProfitResult.data);
-        if (!hasPerformanceData) {
-          return {
-            success: false,
-            message: "Unable to calculate growth percentage: no performance data available",
-          };
-        }
-        performancePercentage = allocatedProfitResult.data!.performancePercentage;
-        growthPercentage = applyCapFloor(performancePercentage);
-        rule = "Growth = capFloor(Performance) / 12";
-        breakdown = `${performancePercentage.toFixed(2)}% → capped → ${growthPercentage.toFixed(2)}% monthly`;
-      }
+      performancePercentage = allocatedProfitResult.data!.performancePercentage;
+      growthPercentage = applyCapFloor(performancePercentage);
+      rule = "Growth = capFloor(Performance) / 12";
+      breakdown = `${performancePercentage.toFixed(2)}% → capped → ${growthPercentage.toFixed(2)}% monthly`;
     }
 
     return {

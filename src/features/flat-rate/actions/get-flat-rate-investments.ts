@@ -3,19 +3,9 @@
 import { createDrizzleConnection, getDbConnectionDebug } from "@/db/drizzle/connection";
 import { accounts, fixRateAccounts } from "@/db/drizzle/schema";
 import { eq, and, lt, isNotNull, sql, ilike } from "drizzle-orm";
-import { getMonthlyCompoundRate } from "@/lib/utils/rate-calculations";
 import { calculateNetPresentValueWithRedemptions } from "@/lib/utils/npv-calculator-with-redemptions";
 import { getBatchRedemptions } from "@/lib/utils/batch-redemptions";
 import { format } from "date-fns";
-
-const WIB_OFFSET = 7 * 60 * 60 * 1000;
-function getLocalDate(d: Date): number {
-  return new Date(d.getTime() + WIB_OFFSET).getUTCDate();
-}
-function getWIBYearMonth(d: Date): number {
-  const wib = new Date(d.getTime() + WIB_OFFSET);
-  return wib.getUTCFullYear() * 100 + wib.getUTCMonth();
-}
 
 interface MonthlyData {
   monthYear: string;
@@ -196,85 +186,3 @@ export async function getFlatRateInvestments(
 }
 
 export type FlatRateInvestmentsResult = Awaited<ReturnType<typeof getFlatRateInvestments>>;
-
-function calculateMonthlyData(params: {
-  transDate: Date;
-  endDate: Date;
-  annualRate: number;
-  netCapital: number;
-}): MonthlyData[] {
-  const monthlyData: MonthlyData[] = [];
-  const startDate = new Date(params.transDate);
-  const endDate = new Date(params.endDate);
-  const monthlyRate = getMonthlyCompoundRate(params.annualRate);
-
-  let currentBalance = params.netCapital;
-  let currentDate = new Date(startDate);
-  let monthCounter = 0;
-
-  while (getWIBYearMonth(currentDate) <= getWIBYearMonth(endDate)) {
-    monthCounter++;
-    const monthStart = new Date(currentDate);
-    const monthEnd = new Date(
-      currentDate.getFullYear(),
-      currentDate.getMonth() + 1,
-      0
-    ); // Last day of current month
-    const totalDaysInMonth = monthEnd.getDate();
-    const actualEndDate = monthEnd > endDate ? endDate : monthEnd;
-
-    const isStartMonth = monthCounter === 1;
-    const isEndMonth = actualEndDate.getTime() === endDate.getTime();
-
-    let daysInPeriod: number;
-    if (isStartMonth && isEndMonth) {
-      daysInPeriod = getLocalDate(actualEndDate) - getLocalDate(startDate);
-    } else if (isStartMonth) {
-      daysInPeriod = totalDaysInMonth - getLocalDate(startDate);
-    } else if (isEndMonth) {
-      daysInPeriod = getLocalDate(actualEndDate);
-    } else {
-      daysInPeriod = totalDaysInMonth;
-    }
-    if (daysInPeriod < 0) daysInPeriod = 0;
-
-    const beginningBalance = currentBalance;
-
-    // Calculate effective rate based on whether it's a full month or partial month
-    let effectiveRate: number;
-    let periodInterest: number;
-
-    if (isStartMonth || isEndMonth) {
-      effectiveRate = (daysInPeriod / totalDaysInMonth) * monthlyRate;
-      periodInterest = beginningBalance * effectiveRate;
-    } else {
-      // Full month: always use the full monthly rate regardless of calendar days
-      effectiveRate = monthlyRate;
-      periodInterest = beginningBalance * effectiveRate;
-    }
-
-    const endingBalance = beginningBalance + periodInterest;
-
-    const monthKey = format(currentDate, "MMMM yyyy");
-
-    monthlyData.push({
-      monthYear: monthKey,
-      daysInPeriod,
-      effectiveRate, // Consistent rate for full months, proportional for partial
-      beginningBalance,
-      monthlyInterest: periodInterest,
-      endingBalance,
-    });
-
-    // Update for next iteration
-    currentBalance = endingBalance;
-    // Move to first day of next month
-    currentDate = new Date(
-      currentDate.getFullYear(),
-      currentDate.getMonth() + 1,
-      1
-    );
-  }
-
-  return monthlyData;
-}

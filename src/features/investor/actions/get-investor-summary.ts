@@ -7,7 +7,7 @@ import {
   profiles,
   authUsers,
 } from "@/db/drizzle/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or } from "drizzle-orm";
 import { calculateNetPresentValueWithRedemptions } from "@/lib/utils/npv-calculator-with-redemptions";
 import { getBatchRedemptions } from "@/lib/utils/batch-redemptions";
 
@@ -65,7 +65,7 @@ export async function getInvestorSummary(
     .innerJoin(authUsers, eq(profiles.id, authUsers.id))
     .innerJoin(fixRateAccounts, eq(accounts.id, fixRateAccounts.account_id))
     .where(
-      and(eq(authUsers.email, investorEmail), eq(accounts.status, "active"))
+      and(eq(authUsers.email, investorEmail), or(eq(accounts.status, "active"), eq(accounts.status, "mature")))
     );
 
   console.info("Investor flat-rate active rows:", results.length);

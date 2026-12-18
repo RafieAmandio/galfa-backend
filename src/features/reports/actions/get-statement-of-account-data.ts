@@ -448,13 +448,13 @@ async function computeStatement(investorEmail: string) {
       }
 
       let monthRedemptions = 0;
-      const monthStart = monthCursor;
-      const monthEnd = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 0);
+      const nextMonthStart = addMonths(monthCursor, 1);
       for (const accountId of allAccountIds) {
         const acctRedemptions = redemptionMap.get(accountId) || [];
         for (const r of acctRedemptions) {
-          const rd = new Date(r.transactionDate);
-          if (rd >= monthStart && rd <= monthEnd) {
+          const wib = new Date(r.transactionDate.getTime() + 7 * 60 * 60 * 1000);
+          const rdMonth = startOfMonth(new Date(wib.getUTCFullYear(), wib.getUTCMonth(), 1));
+          if (rdMonth.getTime() === monthCursor.getTime()) {
             monthRedemptions += r.amount;
           }
         }

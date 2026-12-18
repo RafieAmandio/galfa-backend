@@ -2,7 +2,7 @@ import { getMonthlyCompoundRate } from "./rate-calculations";
 import { createDrizzleConnection } from "@/db/drizzle/connection";
 import { mutations } from "@/db/drizzle/schema";
 import { eq, and } from "drizzle-orm";
-import { format, differenceInMonths, addDays } from "date-fns";
+import { format } from "date-fns";
 
 const WIB_OFFSET = 7 * 60 * 60 * 1000;
 function getLocalDate(d: Date): number {
@@ -12,7 +12,6 @@ function getWIBYearMonth(d: Date): number {
   const wib = new Date(d.getTime() + WIB_OFFSET);
   return wib.getUTCFullYear() * 100 + wib.getUTCMonth();
 }
-import { ADMIN_FEE_PERCENTAGE } from "./constants";
 import type { Redemption as BatchRedemption } from "./batch-redemptions";
 
 export interface Redemption {
@@ -93,7 +92,6 @@ export async function calculateNetPresentValueWithRedemptions(
   const monthlyRate = getMonthlyCompoundRate(annualRate);
   let currentValue = netCapital;
   let remainingPrincipalForInterest = netCapital;
-  let cumulativeInterestEarned = 0;
   let calculationDate = new Date(startDate);
   const now = new Date();
   const currentDateWIB = new Date(currentDate.getTime() + 7 * 60 * 60 * 1000);
