@@ -11,10 +11,9 @@ import {
 import { eq } from "drizzle-orm";
 import { getBatchFloatingRateGrowthPercentages } from "@/features/floating-rate/actions/get-floating-rate-growth-percentage/index";
 import { calculateFloatingRateValueWithRedemptions } from "@/lib/utils/floating-rate-calculator-with-redemptions";
-import { calculateNetPresentValueWithRedemptions } from "@/lib/utils/npv-calculator-with-redemptions";
 import { getBatchRedemptions } from "@/lib/utils/batch-redemptions";
 import { ADMIN_FEE_PERCENTAGE } from "@/lib/utils/constants";
-import { startOfMonth, addMonths, addDays, isAfter, differenceInMonths, format, parse } from "date-fns";
+import { startOfMonth, addMonths, isAfter, format, parse } from "date-fns";
 
 export interface StatementMonthData {
   month: string;
@@ -399,24 +398,7 @@ async function computeStatement(investorEmail: string) {
       }
     >();
 
-    // Track cumulative redemptions per account, seeded with ancestor totals
-    // so rollovers carry forward the parent chain's redeemed amounts
-    const accountCumulativeRedemptions = new Map<number, number>();
-    for (const account of accountData) {
-      let ancestorRedemptions = 0;
-      let parentId = account.parentAccountId;
-      const visited = new Set<number>();
-      while (parentId != null && !visited.has(parentId)) {
-        visited.add(parentId);
-        const parent = accountData.find((a) => a.id === parentId);
-        if (!parent) break;
-        ancestorRedemptions += parent.monthlyEntries.reduce((sum, e) => sum + e.redemptions, 0);
-        parentId = parent.parentAccountId;
-      }
-      if (ancestorRedemptions > 0) {
-        accountCumulativeRedemptions.set(account.id, ancestorRedemptions);
-      }
-    }
+    let globalCumulativeRedemptions = 0;
 
     let monthCursor = startOfMonth(earliestDate);
     const endMonth = startOfMonth(currentDate);
@@ -445,7 +427,6 @@ async function computeStatement(investorEmail: string) {
       const monthKey = format(monthCursor, "MMMM yyyy");
       let totalInvested = 0;
       let presentValue = 0;
-      let cumulativeRedemptions = 0;
       let hasData = false;
 
       const activeRolloverParents = new Set<number>();
@@ -466,6 +447,17 @@ async function computeStatement(investorEmail: string) {
         }
       }
 
+      let monthRedemptions = 0;
+      for (const account of accountData) {
+        const monthData = account.monthlyEntries.find(
+          (m) => m.monthYear === monthKey
+        );
+        if (monthData) {
+          monthRedemptions += monthData.redemptions;
+        }
+      }
+      globalCumulativeRedemptions += monthRedemptions;
+
       for (const account of accountData) {
         const accountStart = startOfMonth(account.transactionDate);
         if (isAfter(accountStart, monthCursor)) {
@@ -482,11 +474,6 @@ async function computeStatement(investorEmail: string) {
           );
           if (monthData) {
             presentValue += monthData.endingBalance - account.netInvestorFund;
-            const prevCumulative =
-              accountCumulativeRedemptions.get(account.id) || 0;
-            const newCumulative = prevCumulative + monthData.redemptions;
-            accountCumulativeRedemptions.set(account.id, newCumulative);
-            cumulativeRedemptions += newCumulative;
           }
           continue;
         }
@@ -507,19 +494,13 @@ async function computeStatement(investorEmail: string) {
         totalInvested += account.reportedInvested;
         presentValue += monthData.endingBalance;
         hasData = hasData || monthData.hasData;
-
-        const prevCumulative =
-          accountCumulativeRedemptions.get(account.id) || 0;
-        const newCumulative = prevCumulative + monthData.redemptions;
-        accountCumulativeRedemptions.set(account.id, newCumulative);
-        cumulativeRedemptions += newCumulative;
       }
 
       if (totalInvested > 0) {
         monthlyAggregated.set(monthKey, {
           totalInvested,
           presentValue,
-          cumulativeRedemptions,
+          cumulativeRedemptions: globalCumulativeRedemptions,
           hasData,
         });
       }
