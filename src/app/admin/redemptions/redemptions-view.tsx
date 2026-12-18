@@ -6,6 +6,7 @@ import { RedeemFlatRateModal } from "@/features/flat-rate/components/redeem-flat
 import { RedeemTotalNominalFlatRateModal } from "@/features/flat-rate/components/redeem-total-nominal-flat-rate-modal";
 import { RedeemFloatingRateModal } from "@/features/floating-rate/components/redeem-floating-rate-modal";
 import { RedeemTotalNominalModal } from "@/features/floating-rate/components/redeem-total-nominal-modal";
+import { RedeemTotalNominalAllModal } from "./redeem-total-nominal-all-modal";
 import { Button } from "@/components/ui/button";
 
 export function RedemptionsView() {
@@ -51,6 +52,14 @@ export function RedemptionsView() {
             trigger={
               <Button variant="outline" className="cursor-pointer border-orange-300 text-orange-700 hover:bg-orange-50">
                 Total Nominal (Floating)
+              </Button>
+            }
+          />
+          <RedeemTotalNominalAllModal
+            onRedemptionComplete={handleRefresh}
+            trigger={
+              <Button variant="outline" className="cursor-pointer border-purple-300 text-purple-700 hover:bg-purple-50">
+                Total Nominal (All)
               </Button>
             }
           />
