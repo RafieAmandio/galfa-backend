@@ -448,12 +448,15 @@ async function computeStatement(investorEmail: string) {
       }
 
       let monthRedemptions = 0;
-      for (const account of accountData) {
-        const monthData = account.monthlyEntries.find(
-          (m) => m.monthYear === monthKey
-        );
-        if (monthData) {
-          monthRedemptions += monthData.redemptions;
+      const monthStart = monthCursor;
+      const monthEnd = new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 0);
+      for (const accountId of allAccountIds) {
+        const acctRedemptions = redemptionMap.get(accountId) || [];
+        for (const r of acctRedemptions) {
+          const rd = new Date(r.transactionDate);
+          if (rd >= monthStart && rd <= monthEnd) {
+            monthRedemptions += r.amount;
+          }
         }
       }
       globalCumulativeRedemptions += monthRedemptions;
