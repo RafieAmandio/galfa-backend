@@ -4,6 +4,26 @@ import { createDrizzleConnection } from "@/db/drizzle/connection";
 import { accounts, fixRateAccounts } from "@/db/drizzle/schema";
 import { eq } from "drizzle-orm";
 
+// ponytail: cascades transaction_date only; capital cascade deferred — needs NPV recalc
+async function cascadeEndDateToRollovers(
+  db: ReturnType<typeof createDrizzleConnection>,
+  parentAccountId: number,
+  newEndDate: Date
+) {
+  const children = await db
+    .select({ id: accounts.id })
+    .from(accounts)
+    .where(eq(accounts.parent_account_id, parentAccountId));
+
+  for (const child of children) {
+    await db
+      .update(accounts)
+      .set({ transaction_date: newEndDate, updated_at: new Date() })
+      .where(eq(accounts.id, child.id));
+    await cascadeEndDateToRollovers(db, child.id, newEndDate);
+  }
+}
+
 interface UpdateFlatRateAccountRequest {
   accountId: number;
   capital?: number;
@@ -87,6 +107,10 @@ export async function updateFlatRateAccount(
         .update(fixRateAccounts)
         .set(fixRateUpdate)
         .where(eq(fixRateAccounts.account_id, accountId));
+    }
+
+    if (endDate !== undefined) {
+      await cascadeEndDateToRollovers(db, accountId, endDate);
     }
 
     return {

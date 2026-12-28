@@ -167,7 +167,125 @@ function addSummarySheet(
   ws.columns = [{ width: 20 }, { width: 12 }, { width: 10 }, { width: 25 }, { width: 25 }];
 }
 
-export async function GET() {
+function createNameMasker() {
+  const map = new Map<string, string>();
+  let counter = 0;
+  return (name: string) => {
+    if (!name) return "";
+    const key = name.toLowerCase().trim();
+    if (!map.has(key)) map.set(key, `Investor ${++counter}`);
+    return map.get(key)!;
+  };
+}
+
+async function buildValidoExport(shouldMask: boolean) {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "Galfa Investment Platform";
+  wb.created = new Date();
+
+  const ws = wb.addWorksheet("Portfolio Summary", {
+    properties: { tabColor: { argb: "1B3A4B" } },
+  });
+  ws.columns = [
+    { header: "Fund", key: "fund" },
+    { header: "Type", key: "type" },
+    { header: "Investor", key: "investor" },
+    { header: "Start Date", key: "start" },
+    { header: "End Date", key: "end" },
+    { header: "Rate (%)", key: "rate" },
+    { header: "Total Profit (IDR)", key: "profit" },
+    { header: "NPV (IDR)", key: "npv" },
+  ];
+
+  const stripeFill: ExcelJS.Fill = { type: "pattern", pattern: "solid", fgColor: { argb: "F5F7FA" } };
+  const mask = shouldMask ? createNameMasker() : (n: string) => n;
+
+  // Floating rate
+  try {
+    const result = await exportAllFloatingRateData();
+    if (result?.success && result.data) {
+      for (const inv of result.data.investments) {
+        const lastPerf = inv.monthlyPerformance?.[inv.monthlyPerformance.length - 1];
+        ws.addRow({
+          fund: inv.accountNumber,
+          type: "Floating",
+          investor: mask(inv.investorName ?? inv.investorEmail ?? ""),
+          start: fmtDate(inv.transactionDate),
+          end: fmtDate(inv.endDate),
+          rate: lastPerf?.growthRate ?? "",
+          profit: Math.round(inv.totalGainedFund ?? 0),
+          npv: Math.round(inv.presentValueFund),
+        });
+      }
+    }
+  } catch (e) {
+    console.error("Valido export floating error:", e);
+  }
+
+  // Fixed rate
+  try {
+    const result = await getFlatRateInvestments({ page: 1, pageSize: 9999 });
+    if (result?.data) {
+      for (const inv of result.data) {
+        ws.addRow({
+          fund: inv.name,
+          type: "Fixed",
+          investor: "",
+          start: fmtDate(inv.transDate),
+          end: fmtDate(inv.endDate),
+          rate: inv.rate,
+          profit: Math.round(inv.currentValue - inv.netCapital),
+          npv: Math.round(inv.currentValue),
+        });
+      }
+    }
+  } catch (e) {
+    console.error("Valido export fixed error:", e);
+  }
+
+  // Installments
+  try {
+    const result = await getAdminInstallmentInvestments({ page: 1, pageSize: 9999 });
+    if (result?.data) {
+      for (const inv of result.data) {
+        ws.addRow({
+          fund: inv.accountNumber,
+          type: "Installment",
+          investor: mask(inv.investorEmail),
+          start: fmtDate(inv.startDate),
+          end: fmtDate(inv.endDate),
+          rate: inv.monthlyCof,
+          profit: Math.round(inv.totalGainedFunds),
+          npv: Math.round(inv.presentValueFund),
+        });
+      }
+    }
+  } catch (e) {
+    console.error("Valido export installment error:", e);
+  }
+
+  styleHeader(ws);
+  ws.getColumn("profit").numFmt = IDR_FMT;
+  ws.getColumn("npv").numFmt = IDR_FMT;
+  ws.eachRow((row, num) => {
+    if (num > 1 && num % 2 === 0) row.eachCell((cell) => { cell.fill = stripeFill; });
+    if (num > 1) row.eachCell((cell) => {
+      cell.border = { bottom: { style: "hair", color: { argb: "E0E0E0" } } };
+      cell.font = { size: 9 };
+    });
+  });
+  autoWidth(ws);
+
+  const buf = await wb.xlsx.writeBuffer();
+  return new NextResponse(buf, {
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="galfa-summary-${format(new Date(), "yyyy-MM-dd")}.xlsx"`,
+    },
+  });
+}
+
+export async function GET(request: Request) {
   const supabase = await createServerClient();
   const {
     data: { user },
@@ -175,6 +293,12 @@ export async function GET() {
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const url = new URL(request.url);
+  const fmt = url.searchParams.get("format");
+  const shouldMask = url.searchParams.get("mask") === "true";
+  if (fmt === "valido") return buildValidoExport(shouldMask);
+  const mask = shouldMask ? createNameMasker() : (n: string) => n;
 
   const wb = new ExcelJS.Workbook();
   wb.creator = "Galfa Investment Platform";
@@ -230,7 +354,7 @@ export async function GET() {
         for (const m of perfs) {
           ws.addRow({
             account: inv.accountNumber,
-            investor: inv.investorName ?? inv.investorEmail ?? "",
+            investor: mask(inv.investorName ?? inv.investorEmail ?? ""),
             gross: Math.round(inv.grossCapital),
             fee: Math.round(inv.adminFee),
             net: Math.round(inv.netInvestorFund),
@@ -389,7 +513,7 @@ export async function GET() {
         for (const m of months) {
           ws.addRow({
             account: inv.accountNumber,
-            investor: inv.investorEmail,
+            investor: mask(inv.investorEmail),
             gross: Math.round(inv.grossCapital),
             fee: Math.round(inv.adminFee),
             net: Math.round(inv.netCapital),
@@ -467,7 +591,7 @@ export async function GET() {
       if (r.grossPerformance) stats.cmTotalGross += Math.round(Number(r.grossPerformance));
 
       ws.addRow({
-        investor: r.investorName ?? r.investorEmail ?? "",
+        investor: mask(r.investorName ?? r.investorEmail ?? ""),
         date: fmtDate(r.performanceDate),
         invested: r.totalInvested ? Math.round(Number(r.totalInvested)) : "",
         gross: r.grossPerformance ? Math.round(Number(r.grossPerformance)) : "",
